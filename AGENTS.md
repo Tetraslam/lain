@@ -232,7 +232,7 @@ tables) with no data loss.
 - Agent substrate: agentic node generation, corpus, missions, MCP, extension tools
 - Full CLI (explore, init, status, tree, show, prune, extend, redirect, link,
   sync, export, watch, config, synthesize, merge-synthesis, corpus, mcp, mission,
-  version, doctor, update, uninstall)
+  surprise, version, doctor, update, uninstall)
 - Bidirectional Obsidian sync + file watcher; canvas export
 - Extension system (4 built-ins; worldbuilding ships a `coin_names` tool)
 - TUI (decomposed into theme/markdown/views modules; corpus grounding indicator;
@@ -246,6 +246,12 @@ tables) with no data loss.
   user, show the proposed contract, and only generate on approval; then run the
   same validate→fix loop (`pursueMission`).
 - Synthesis with staged annotations + merge preview
+- Surprise (`core/src/novelty.ts`): deterministic lexical novelty per node —
+  TF-IDF cosine vs other branches (lineage excluded) + drift from parent, with
+  distinctive terms and the closest "echo"; no model calls. CLI `lain surprise
+  [--top|--node|--json]`, web `GET /api/novelty/<db>` + right-rail panel +
+  graph heat, TUI palette "Most surprising nodes" (1-9 jump); `w`/`W` hops
+  through the ranking in web + TUI.
 - Distribution: install/uninstall scripts, version/doctor/update commands
 
 ### Remaining / opportunities
@@ -274,6 +280,7 @@ tables) with no data loss.
 | `packages/core/src/mission.ts` | Intent-contract derivation |
 | `packages/core/src/mcp.ts` | Remote MCP client (tools → LainTools) |
 | `packages/core/src/synthesis.ts` | SynthesisEngine (synthesize, computeDiff, merge, preview) |
+| `packages/core/src/novelty.ts` | Surprise: per-node lexical novelty ranking (no model calls) |
 | `packages/core/src/sync.ts` | Bidirectional Obsidian sync |
 | `packages/core/src/watcher.ts` | File watcher daemon |
 | `packages/core/src/export.ts` | Obsidian markdown export |

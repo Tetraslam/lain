@@ -10,6 +10,7 @@ const SHORTCUTS: [string, string][] = [
   ["g", "toggle graph overlay"],
   ["s", "toggle synthesis panel"],
   ["c", "toggle corpus / sources"],
+  ["w / W", "jump to the next / previous surprise"],
   ["b", "toggle sidebar"],
   ["?", "this help"],
   ["esc", "close overlay / go back"],

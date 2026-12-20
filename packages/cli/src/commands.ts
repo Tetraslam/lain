@@ -5,7 +5,7 @@ import * as os from "os";
 import { execFileSync } from "child_process";
 import { fileURLToPath } from "url";
 import { Orchestrator } from "@lain/core";
-import { Storage, Graph, Sync, Exporter, CanvasExporter, SynthesisEngine, Watcher, Corpus, connectMcpServers, buildToolCatalog, planMission, interviewMission, CURRENT_SCHEMA_VERSION, checkForUpdate, clearUpdateCache, addRecentDb, hasWebSearchTool, type InterviewTurn } from "@lain/core";
+import { Storage, Graph, Sync, Exporter, CanvasExporter, SynthesisEngine, Watcher, Corpus, connectMcpServers, buildToolCatalog, planMission, interviewMission, CURRENT_SCHEMA_VERSION, checkForUpdate, clearUpdateCache, addRecentDb, hasWebSearchTool, scoreNovelty, noveltyBar, type InterviewTurn, type NodeNovelty } from "@lain/core";
 import {
   buildExtensionRegistry,
 } from "@lain/extensions";
@@ -115,6 +115,8 @@ export async function run(args: ParsedArgs): Promise<void> {
       return runTools(args);
     case "mission":
       return runMission(args);
+    case "surprise":
+      return runSurprise(args);
     case "version":
       return runVersion();
     case "doctor":
@@ -1615,6 +1617,67 @@ async function runMission(args: ParsedArgs): Promise<void> {
 }
 
 // ============================================================================
+// Surprise — which nodes actually went somewhere new (novelty, no model calls)
+// ============================================================================
+
+async function runSurprise(args: ParsedArgs): Promise<void> {
+  const dbFile = getFlag(args.flags, "db") ?? args.positional[0] ?? findDb();
+  const dbPath = path.resolve(dbFile);
+  if (!fs.existsSync(dbPath)) throw new Error(`Database not found: ${dbFile}`);
+  addRecentDb(dbPath);
+  const storage = new Storage(dbPath);
+  try {
+    const graph = new Graph(storage);
+    const exp = graph.getAllExplorations()[0];
+    if (!exp) throw new Error("No explorations in this database.");
+    const report = scoreNovelty(graph.getAllNodes(exp.id));
+    const nodeId = getFlag(args.flags, "node");
+    const top = Math.max(1, getNumFlag(args.flags, "top", "n") ?? 10);
+
+    if (nodeId) {
+      const hit = report.nodes.find((n) => n.nodeId === nodeId);
+      if (!hit) throw new Error(nodeId === "root" ? "The root is the reference point; it isn't scored." : `No scored node "${nodeId}" (pruned, empty, or missing).`);
+      if (getBoolFlag(args.flags, "json")) { console.log(JSON.stringify({ ...hit, of: report.nodes.length }, null, 2)); return; }
+      console.log(rule("surprise"));
+      printSurpriseRow(hit, report.nodes.length);
+      return;
+    }
+
+    if (getBoolFlag(args.flags, "json")) {
+      console.log(JSON.stringify({ exploration: exp.id, considered: report.considered, mean: report.mean, nodes: report.nodes.slice(0, top) }, null, 2));
+      return;
+    }
+
+    if (report.nodes.length === 0) {
+      console.log(`Not enough written nodes in "${exp.name}" to compare (${report.considered}). Grow it first.`);
+      return;
+    }
+
+    console.log(rule("surprise"));
+    console.log(kv("exploration", exp.name));
+    console.log(kv("scored", `${report.nodes.length} nodes ${dim("·")} mean ${report.mean.toFixed(2)}`));
+    console.log("");
+    for (const n of report.nodes.slice(0, top)) printSurpriseRow(n, report.nodes.length);
+    if (report.nodes.length > top) console.log(dim(`  … ${report.nodes.length - top} more (--top ${report.nodes.length})`));
+    console.log(dim(`  score: lexical novelty vs the other branches (bars are relative to this graph). no model calls.`));
+    console.log(dim(`  read one with: lain show <id>`));
+  } finally {
+    storage.close();
+  }
+}
+
+function printSurpriseRow(n: NodeNovelty, of: number): void {
+  const color = n.relative >= 0.75 ? c.accent : n.relative >= 0.4 ? c.blue : c.muted;
+  const rank = String(n.rank).padStart(3);
+  console.log(`${c.muted(rank)}  ${color(noveltyBar(n.relative))}  ${bold(n.score.toFixed(2))}  ${c.fg(truncateStr(n.title, 48))}  ${c.muted(n.nodeId)}`);
+  if (n.distinctiveTerms.length) console.log(`      ${c.muted("only here")}  ${c.cyan(n.distinctiveTerms.join(", "))}`);
+  const echo = n.echo ? `${truncateStr(n.echo.title, 40)} ${c.muted(`(${n.echo.nodeId}, ${Math.round(n.echo.similarity * 100)}% alike)`)}` : c.muted("no other branch says anything like it");
+  console.log(`      ${c.muted("echo")}       ${echo}`);
+  if (n.drift !== null) console.log(`      ${c.muted("drift")}      ${Math.round(n.drift * 100)}% from its parent ${c.muted(`· rank ${n.rank}/${of}`)}`);
+  console.log("");
+}
+
+// ============================================================================
 // MCP — remote Model Context Protocol servers (extra agent tools)
 // ============================================================================
 
@@ -2136,6 +2199,8 @@ ${section("Commands")}
   tools enable/disable   Toggle a group or tool by id (default selection)
   tools reset            Re-enable all tools by default
   mission [file.db]      Show the intent contract + shared knowledge library
+  surprise [file.db]     Rank nodes by how far they went from the rest of the graph
+                         (--top <n>, --node <id>, --json; no model calls)
   tui [file.db]          Launch interactive TUI
   serve [dir]            Start web API server (--port <n>, default 3001)
   version                Show version, schema, and build info (also --version)
