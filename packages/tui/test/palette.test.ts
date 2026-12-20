@@ -24,7 +24,7 @@ function host(overrides: Partial<PaletteHost> = {}): PaletteHost {
     openNode: noop, editNode: noop, pruneNode: noop, extendNode: noop, redirectNode: noop,
     linkNode: noop, graphView: noop, backToTree: noop, scrollTop: noop, newExploration: noop,
     openExploration: noop, synthesize: noop, viewSynthesis: noop,
-    resumeExploration: noop, viewMission: noop, exportMarkdown: noop, exportCanvas: noop,
+    resumeExploration: noop, viewMission: noop, viewSurprise: noop, exportMarkdown: noop, exportCanvas: noop,
     syncObsidian: noop, addCorpus: noop, searchCorpus: noop, backToHome: noop, checkUpdate: noop,
     help: noop, quit: noop,
     ...overrides,
@@ -116,5 +116,21 @@ describe("groupRanked", () => {
     const nodeSection = sections.find((s) => s.group === "node")!;
     expect(nodeSection.items.length).toBeGreaterThan(0);
     expect(nodeSection.items.every((r) => r.command.group === "node")).toBe(true);
+  });
+});
+
+describe("surprise command", () => {
+  it("is offered whenever an exploration is open, and fuzzy-finds by intent", () => {
+    expect(availableCommands(host()).map((c) => c.id)).toContain("exp.surprise");
+    expect(availableCommands(host({ hasExploration: false })).map((c) => c.id)).not.toContain("exp.surprise");
+    expect(rankCommands(host(), "surpr")[0].command.id).toBe("exp.surprise");
+    expect(rankCommands(host(), "novelty").map((r) => r.command.id)).toContain("exp.surprise");
+  });
+
+  it("runs the host's viewSurprise", () => {
+    let ran = false;
+    const cmd = allCommands().find((c) => c.id === "exp.surprise")!;
+    cmd.run(host({ viewSurprise: () => { ran = true; } }));
+    expect(ran).toBe(true);
   });
 });

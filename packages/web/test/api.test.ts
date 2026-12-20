@@ -36,6 +36,22 @@ beforeAll(async () => {
   s.updateNodeContent(child.id, "Child", "Child content.", "manual", "manual");
   s.close();
 
+  // A written 3-branch exploration where one branch clearly breaks away.
+  const gs = new Storage(path.join(work, "grown.db"));
+  const gg = new Graph(gs);
+  gg.createExploration({
+    id: "grown01", name: "grown cities", seed: "cities that are grown",
+    n: 3, m: 1, strategy: "bf", planDetail: "sentence", extension: "freeform",
+  });
+  const texts: [string, string][] = [
+    ["mycelium towers", "Buildings grown from fungal mycelium. The mycelium towers heal cracks and grow new rooms as the city expands."],
+    ["fungal districts", "Whole districts cultivated from fungus. Mycelium networks connect buildings, so the city grows like a forest of fungal towers."],
+    ["rivers as citizens", "The river gains legal personhood. Courts hear lawsuits filed on behalf of the watershed; judges appoint guardians."],
+  ];
+  gs.updateNodeContent("root", "cities that are grown", "What if cities were grown from fungus?", "manual", "manual");
+  gg.createChildNodes("grown01", "root", 3).forEach((k, i) => gs.updateNodeContent(k.id, texts[i][0], texts[i][1], "manual", "manual"));
+  gs.close();
+
   const port = 3700 + Math.floor(Math.random() * 500);
   base = `http://localhost:${port}`;
   proc = Bun.spawn(["bun", SERVER], {
@@ -113,6 +129,24 @@ test("GET /api/mission returns null contract when none set", async () => {
   const res = await (await api("/api/mission/fixture.db")).json();
   expect(res.mission).toBeNull();
   expect(res.report).toBeNull();
+});
+
+test("GET /api/novelty ranks the branch that broke away first", async () => {
+  const res = await (await api("/api/novelty/grown.db")).json();
+  expect(res.considered).toBe(4);
+  expect(res.nodes).toHaveLength(3);
+  expect(res.nodes[0]).toMatchObject({ nodeId: "root-3", rank: 1, relative: 1 });
+  expect(res.nodes[0].distinctiveTerms.length).toBeGreaterThan(0);
+});
+
+test("GET /api/novelty is empty for a graph too small to compare", async () => {
+  const res = await (await api("/api/novelty/fixture.db")).json();
+  expect(res.nodes).toEqual([]);
+});
+
+test("GET /api/novelty rejects paths outside the workspace", async () => {
+  const res = await api(`/api/novelty/${encodeURIComponent("../../etc/passwd.db")}`);
+  expect(res.status).toBe(400);
 });
 
 test("POST /api/export format=canvas writes a .canvas file", async () => {

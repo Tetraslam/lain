@@ -3,7 +3,7 @@
  * Serves REST endpoints + SSE for streaming.
  * Run with: bun run src/server/index.ts
  */
-import { Storage, Graph, Orchestrator, Sync, Exporter, CanvasExporter, SynthesisEngine, orderByMissionPriority, Corpus, checkForUpdate, collectDbFiles, addRecentDb, getDiscoveryDirs, addDiscoveryDir, removeDiscoveryDir, interviewMission, buildToolCatalog, type InterviewTurn } from "@lain/core";
+import { Storage, Graph, Orchestrator, Sync, Exporter, CanvasExporter, SynthesisEngine, orderByMissionPriority, Corpus, checkForUpdate, collectDbFiles, addRecentDb, getDiscoveryDirs, addDiscoveryDir, removeDiscoveryDir, interviewMission, buildToolCatalog, scoreNovelty, type InterviewTurn } from "@lain/core";
 import { createProvider } from "@lain/agents";
 import { buildExtensionRegistry } from "@lain/extensions";
 import { generateId, loadConfig, loadCredentials, saveConfig, buildSettingsView, applySettings, configPaths, normalizeToolSelection, removeMcpServer, resolveDisabledToolIds, type Strategy, type PlanDetail, type Provider, type Credentials, type LainConfig, type Mission, type SettingUpdate, type ToolSelection, type McpServerConfig } from "@lain/shared";
@@ -539,6 +539,19 @@ async function handleRequest(req: Request): Promise<Response> {
       const report = s.getLatestMissionReport(exp.id);
       s.close();
       return json({ mission, report });
+    }
+
+    // ---- Surprise: lexical novelty ranking (no model calls) ----
+    if (p.match(/^\/api\/novelty\/[^/]+$/) && req.method === "GET") {
+      const dbFile = decodeURIComponent(p.split("/").pop()!);
+      const dbPath = safeDbPath(dbFile); if (!dbPath) return json({ error: "Invalid database path" }, 400);
+      const s = new Storage(dbPath);
+      const g = new Graph(s);
+      const exp = g.getAllExplorations()[0];
+      if (!exp) { s.close(); return json({ error: "No exploration" }, 404); }
+      const report = scoreNovelty(g.getAllNodes(exp.id));
+      s.close();
+      return json(report);
     }
 
     // ---- Corpus: list ----

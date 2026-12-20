@@ -16,7 +16,7 @@ import { toast, mountToaster } from "./toast.js";
 import { copyToClipboard } from "./clipboard.js";
 import { mountNodeContent, clearContainer } from "./content-view.js";
 import { tuneScroll } from "./scroll.js";
-import { Storage, Graph, Orchestrator, Sync, Exporter, CanvasExporter, SynthesisEngine, Corpus, connectMcpServers, buildToolCatalog, checkForUpdate, planMission, interviewMission, addRecentDb, hasWebSearchTool, type InterviewTurn } from "@lain/core";
+import { Storage, Graph, Orchestrator, Sync, Exporter, CanvasExporter, SynthesisEngine, Corpus, connectMcpServers, buildToolCatalog, checkForUpdate, planMission, interviewMission, addRecentDb, hasWebSearchTool, scoreNovelty, noveltyBar, type InterviewTurn, type NoveltyReport } from "@lain/core";
 import { buildExtensionRegistry } from "@lain/extensions";
 import { fileURLToPath } from "url";
 import type { LainNode, Exploration, Strategy, PlanDetail, Mission, SettingField, LainConfig, Credentials, ToolCatalog, ToolGroup, ToolSelection, McpServerConfig } from "@lain/shared";
@@ -612,14 +612,19 @@ export async function createApp(dbPathArg?: string): Promise<void> {
   const infoFooter = new TextRenderable(renderer, { id: "info-footer", content: t`  ${dim("esc")} close`, width: "100%" });
   infoBox.add(infoFooter);
 
-  function showInfo(title: StyledText | string, body: StyledText | string) {
+  /** Optional key hook while the info overlay is open (return true if handled). */
+  let infoOnKey: ((name: string) => boolean) | null = null;
+  function showInfo(title: StyledText | string, body: StyledText | string, opts: { footer?: StyledText; onKey?: (name: string) => boolean } = {}) {
     infoTitle.content = typeof title === "string" ? t`  ${bold(fg(c.accent)(title))}` : title;
     infoBody.content = body;
+    infoFooter.content = opts.footer ?? t`  ${dim("esc")} close`;
+    infoOnKey = opts.onKey ?? null;
     previousMode = mode === "info" || mode === "prompt" ? previousMode : mode;
     mode = "info";
     showScreen("info");
   }
   function closeInfo() {
+    infoOnKey = null;
     mode = previousMode;
     restoreScreenForMode();
   }
@@ -1022,7 +1027,7 @@ ${annotation.merged ? dim("Already merged.") : dim("m — merge  ·  d — dismi
 
   // ---- Footers ----
   function exploringFooter(): StyledText {
-    return t`  ${dim("j/k")} navigate  ${fg(c.muted)("·")}  ${dim("enter/→")} open  ${fg(c.muted)("·")}  ${dim("g")}raph  ${fg(c.muted)("·")}  ${dim("p")}rune ${dim("e")}xtend ${dim("r")}edirect  ${fg(c.muted)("·")}  ${dim("y")} synthesize  ${fg(c.muted)("·")}  ${dim("ctrl+p")} palette`;
+    return t`  ${dim("j/k")} navigate  ${fg(c.muted)("·")}  ${dim("enter/→")} open  ${fg(c.muted)("·")}  ${dim("g")}raph  ${fg(c.muted)("·")}  ${dim("p")}rune ${dim("e")}xtend ${dim("r")}edirect  ${fg(c.muted)("·")}  ${dim("y")} synthesize  ${fg(c.muted)("·")}  ${dim("w")} surprise  ${fg(c.muted)("·")}  ${dim("ctrl+p")} palette`;
   }
   function readingFooter(): StyledText {
     return t`  ${dim("j/k")} scroll  ${fg(c.muted)("·")}  ${dim("d/u")} page  ${fg(c.muted)("·")}  ${dim("i")} edit  ${fg(c.muted)("·")}  ${dim("esc/←")} back  ${fg(c.muted)("·")}  ${dim("ctrl+p")} palette`;
@@ -1089,6 +1094,73 @@ ${annotation.merged ? dim("Already merged.") : dim("m — merge  ·  d — dismi
     }
     const status = r ? `${met}/${m.assertions.length} met${r.satisfied ? " — satisfied" : ""} · round ${r.round}` : "not validated yet";
     showInfo(t`${bold(fg(c.accent)("mission"))}  ${fg(c.muted)("·")}  ${dim(status)}`, joinLinesST(lines));
+  }
+
+  // ---- Surprise: which nodes went somewhere new (lexical novelty, no model calls) ----
+  let noveltyCache: { nodes: LainNode[]; report: NoveltyReport } | null = null;
+  function noveltyReport(): NoveltyReport {
+    if (!noveltyCache || noveltyCache.nodes !== allNodes) noveltyCache = { nodes: allNodes, report: scoreNovelty(allNodes) };
+    return noveltyCache.report;
+  }
+
+  /** Select a node in the tree (and show it), leaving graph mode if needed. */
+  function focusNode(nodeId: string): boolean {
+    const idx = treeItems.findIndex((it) => it.nodeId === nodeId);
+    if (idx < 0) return false;
+    if (mode === "graph") exitGraphMode();
+    treeSelect.setSelectedIndex(idx);
+    const n = selectedNode();
+    if (n) showNode(n);
+    return true;
+  }
+
+  /** Hop to the next (or previous) node in the novelty ranking. */
+  function doJumpSurprise(dir: 1 | -1) {
+    if (!exploration) return;
+    const ranked = noveltyReport().nodes;
+    if (ranked.length === 0) { toast.info("Not enough written nodes to compare yet"); return; }
+    const at = ranked.findIndex((n) => n.nodeId === selectedNode()?.id);
+    const next = at === -1 ? (dir === 1 ? 0 : ranked.length - 1) : (at + dir + ranked.length) % ranked.length;
+    const hit = ranked[next];
+    focusNode(hit.nodeId);
+    const why = hit.distinctiveTerms.length ? ` · only here: ${hit.distinctiveTerms.slice(0, 3).join(", ")}` : "";
+    toast.info(`surprise #${hit.rank}/${ranked.length}${why}`);
+  }
+
+  function doViewSurprise() {
+    if (!exploration) return;
+    const report = noveltyReport();
+    if (report.nodes.length === 0) { toast.info("Not enough written nodes to compare yet"); return; }
+    // 4 rows per entry; fit what the terminal can show (3..9, digits jump).
+    const fit = Math.max(3, Math.min(9, Math.floor(((renderer.height ?? 40) - 12) / 4)));
+    const top = report.nodes.slice(0, fit);
+    const here = selectedNode()?.id;
+    const clip = (x: string, n: number) => (x.length > n ? x.slice(0, n - 1) + "…" : x);
+    const lines: (StyledText | string)[] = [];
+    top.forEach((n, i) => {
+      const barColor = n.relative >= 0.75 ? c.accent : n.relative >= 0.4 ? c.blue : c.muted;
+      const mark = n.nodeId === here ? fg(c.accent)("▸") : " ";
+      lines.push(t`${mark}${fg(c.yellow)(String(i + 1))}  ${fg(barColor)(noveltyBar(n.relative))}  ${bold(fg(c.bright)(n.score.toFixed(2)))}  ${fg(c.fg)(clip(n.title, 44))}  ${dim(n.nodeId)}`);
+      if (n.distinctiveTerms.length) lines.push(t`      ${dim("only here")}  ${fg(c.cyan)(n.distinctiveTerms.join(", "))}`);
+      const echo = n.echo ? `${clip(n.echo.title, 32)} (${Math.round(n.echo.similarity * 100)}% alike)` : "no other branch says anything like it";
+      lines.push(t`      ${dim("echo")}       ${fg(c.muted)(echo)}${n.drift !== null ? dim(`  ·  drift ${Math.round(n.drift * 100)}%`) : ""}`);
+      lines.push("");
+    });
+    lines.push(t`${dim("lexical novelty vs other branches · bars relative to this graph · no model calls")}`);
+    showInfo(
+      t`${bold(fg(c.accent)("surprise"))}  ${fg(c.muted)("·")}  ${dim(`${report.nodes.length} nodes scored · mean ${report.mean.toFixed(2)}`)}`,
+      joinLinesST(lines),
+      {
+        footer: t`  ${dim("1-" + top.length)} jump to node  ${fg(c.muted)("·")}  ${dim("esc")} close`,
+        onKey: (name) => {
+          const k = Number(name);
+          if (!Number.isInteger(k) || k < 1 || k > top.length) return false;
+          closeInfo();
+          focusNode(top[k - 1].nodeId);
+          return true;
+        },
+      },
+    );
   }
 
   async function doLink() {
@@ -1192,6 +1264,7 @@ ${annotation.merged ? dim("Already merged.") : dim("m — merge  ·  d — dismi
       viewSynthesis: doViewSynthesis,
       resumeExploration: doResume,
       viewMission: doViewMission,
+      viewSurprise: doViewSurprise,
       exportMarkdown: doExport,
       exportCanvas: doCanvasExport,
       syncObsidian: doSync,
@@ -2378,6 +2451,7 @@ ${dim(visible)}`;
 
     // ---- Info mode (read-only viewer) ----
     if (mode === "info") {
+      if (infoOnKey && infoOnKey(key.name)) { key.stopPropagation(); return; }
       if (key.name === "escape" || key.name === "return" || key.name === "q") { key.stopPropagation(); closeInfo(); return; }
       key.stopPropagation();
       return;
@@ -2577,6 +2651,7 @@ ${dim(visible)}`;
         case "x": doExport(); return;
         case "s": doSync(); return;
         case "y": if (key.shift) { doViewSynthesis(); } else { doSynthesize(); } return;
+        case "w": doJumpSurprise(key.shift ? -1 : 1); return;
         case "g": enterGraphMode(); return;
       }
       return;
@@ -2596,6 +2671,7 @@ ${dim(visible)}`;
         case "?": showHelpMode(); return;
         case "q": enterExploringMode(); return;
         case "i": enterEditMode(); return;
+        case "w": doJumpSurprise(key.shift ? -1 : 1); return;
       }
       return;
     }

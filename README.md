@@ -44,8 +44,10 @@ expanded by a tool-using **agent** — never a one-shot completion. Each one can
 
 A **mission** gives the run a goal and a success checklist, then validates the
 finished graph against it. A **synthesis** pass surfaces the connections,
-contradictions, and emergent patterns. Explore in the **CLI**, a keyboard
-**TUI**, or a **web** UI — and sync it all to Obsidian.
+contradictions, and emergent patterns. **Surprise** ranks every node by how far
+it went from the rest of the graph, so the branch that actually broke away is
+one keypress (`w`) away. Explore in the **CLI**, a keyboard **TUI**, or a
+**web** UI — and sync it all to Obsidian.
 
 ## A taste
 
@@ -59,7 +61,8 @@ lain serve                                          # web UI at :3001
 
 ```bash
 lain tree            lain show root-1            lain mission
-lain synthesize      lain export idea.db         lain sync idea.db
+lain synthesize      lain surprise               lain export idea.db
+lain sync idea.db
 ```
 
 ## MCP tools

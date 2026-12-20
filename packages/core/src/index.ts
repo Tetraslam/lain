@@ -48,3 +48,12 @@ export {
   removeDiscoveryDir,
   collectDbFiles,
 } from "./recent.js";
+export {
+  scoreNovelty,
+  describeNovelty,
+  noveltyBar,
+  NOVELTY_WEIGHTS,
+  type NodeNovelty,
+  type NoveltyEcho,
+  type NoveltyReport,
+} from "./novelty.js";

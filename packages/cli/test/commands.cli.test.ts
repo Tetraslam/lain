@@ -41,7 +41,7 @@ function lain(args: string[], extraEnv: Record<string, string> = {}) {
   return { code: r.status ?? -1, out: (r.stdout ?? "").trim(), err: (r.stderr ?? "").trim(), all: `${r.stdout}\n${r.stderr}` };
 }
 
-function mkFixture(kind: "lain" | "other", name: string) {
+function mkFixture(kind: "lain" | "grown" | "other", name: string) {
   const r = spawnSync("bun", [MKFIX, kind, path.join(work, name)], { encoding: "utf-8" });
   if (r.status !== 0) throw new Error(`fixture build failed: ${r.stderr}`);
 }
@@ -114,5 +114,44 @@ describe("issue #2: read commands resolve the right db without --db", () => {
     const r = lain(["tree"], { LAIN_DB: path.join(work, "idea.db") });
     expect(r.code).toBe(0);
     expect(r.all).not.toContain("most recent"); // unambiguous → no notice
+  });
+});
+
+describe("lain surprise", () => {
+  it("ranks the branch that broke away first, with its reasons", () => {
+    mkFixture("grown", "grown.db");
+    const r = lain(["surprise"]);
+    expect(r.code).toBe(0);
+    const first = r.out.split("\n").find((l) => /^\s+1\s/.test(l));
+    expect(first).toContain("rivers as citizens");
+    expect(r.out).toContain("only here");
+    expect(r.out).toContain("scored        3 nodes");
+  });
+
+  it("--json is machine-readable and honours --top", () => {
+    mkFixture("grown", "grown.db");
+    const r = lain(["surprise", "grown.db", "--json", "--top", "2"]);
+    expect(r.code).toBe(0);
+    const data = JSON.parse(r.out);
+    expect(data.nodes).toHaveLength(2);
+    expect(data.nodes[0].nodeId).toBe("root-3");
+    expect(data.considered).toBe(4);
+  });
+
+  it("--node shows one node and rejects the root", () => {
+    mkFixture("grown", "grown.db");
+    const one = lain(["surprise", "--node", "root-1", "--json"]);
+    expect(one.code).toBe(0);
+    expect(JSON.parse(one.out)).toMatchObject({ nodeId: "root-1", of: 3 });
+    const root = lain(["surprise", "--node", "root"]);
+    expect(root.code).not.toBe(0);
+    expect(root.all).toContain("reference point");
+  });
+
+  it("says so when there's nothing to compare yet", () => {
+    mkFixture("lain", "empty.db");
+    const r = lain(["surprise"]);
+    expect(r.code).toBe(0);
+    expect(r.out).toContain("Not enough written nodes");
   });
 });

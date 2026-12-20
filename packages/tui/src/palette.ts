@@ -42,6 +42,7 @@ export interface PaletteHost {
   viewSynthesis(): void;
   resumeExploration(): void;
   viewMission(): void;
+  viewSurprise(): void;
   exportMarkdown(): void;
   exportCanvas(): void;
   syncObsidian(): void;
@@ -100,6 +101,8 @@ export function allCommands(): Command[] {
       run: (h) => h.openExploration() },
     { id: "exp.resume", title: "Resume exploration", group: "exploration", icon: "▸", keywords: "finish pending continue",
       when: (h) => h.hasExploration, run: (h) => h.resumeExploration() },
+    { id: "exp.surprise", title: "Most surprising nodes", group: "exploration", icon: "✶", shortcut: "w", keywords: "novelty novel outlier unexpected original interesting wander",
+      when: (h) => h.hasExploration, run: (h) => h.viewSurprise() },
     { id: "exp.mission", title: "View mission", group: "exploration", icon: "◎", keywords: "contract assertions validation goal",
       when: (h) => h.hasMission, run: (h) => h.viewMission() },
 

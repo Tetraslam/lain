@@ -148,6 +148,7 @@ ${bold(fg(c.accent)("tree panel"))}
   ${fg(c.yellow)("x")}            export to obsidian
   ${fg(c.yellow)("s")}            sync with obsidian
   ${fg(c.yellow)("y")}            synthesize (find connections)
+  ${fg(c.yellow)("w / W")}        jump to the next / previous surprise
   ${fg(c.yellow)("ctrl+p")}       command palette
 
 ${bold(fg(c.accent)("content panel"))}
@@ -155,6 +156,7 @@ ${bold(fg(c.accent)("content panel"))}
   ${fg(c.yellow)("d/u")}          half page down/up
   ${fg(c.yellow)("g")}            scroll to top
   ${fg(c.yellow)("i")}            edit mode
+  ${fg(c.yellow)("w / W")}        next / previous surprise
   ${fg(c.yellow)("esc  ←  h")}    back to tree
   ${fg(c.yellow)("ctrl+p")}       command palette
 

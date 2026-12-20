@@ -6,10 +6,12 @@ import { GraphOverlay } from "./GraphOverlay";
 import { HelpOverlay } from "./HelpOverlay";
 import { CorpusPanel } from "./CorpusPanel";
 import { MissionPanel } from "./MissionPanel";
+import { SurprisePanel, type NoveltyReport } from "./SurprisePanel";
 
 interface ExplorationData { exploration: any; nodes: any[]; crosslinks: any[]; nodeAnnotations?: Record<string, any[]>; citations?: Record<string, any[]>; }
 
-function buildFlowLayout(data: ExplorationData): { nodes: Node[]; edges: Edge[] } {
+function buildFlowLayout(data: ExplorationData, novelty?: NoveltyReport | null): { nodes: Node[]; edges: Edge[] } {
+  const heat = new Map((novelty?.nodes ?? []).map((n) => [n.nodeId, n] as const));
   const { nodes: lainNodes, crosslinks } = data;
 
   // Build parent→children map
@@ -55,7 +57,10 @@ function buildFlowLayout(data: ExplorationData): { nodes: Node[]; edges: Edge[] 
       id: node.id,
       type: "lain",
       position: { x: Math.cos(angle) * radius, y: Math.sin(angle) * radius },
-      data: { title: node.title || node.id, depth: node.depth, status: node.status },
+      data: {
+        title: node.title || node.id, depth: node.depth, status: node.status,
+        novelty: heat.get(node.id)?.relative ?? null, rank: heat.get(node.id)?.rank ?? null,
+      },
     });
 
     const children = childrenOf.get(node.id) || [];
@@ -143,6 +148,7 @@ export function ExplorationView({ dbFile, onBack }: { dbFile: string; onBack: ()
   const [editing, setEditing] = useState(false);
   const [editContent, setEditContent] = useState("");
   const [navCollapsed, setNavCollapsed] = useState(false);
+  const [novelty, setNovelty] = useState<NoveltyReport | null>(null);
   const [flowNodes, setFlowNodes, onNodesChange] = useNodesState<Node>([]);
   const [flowEdges, setFlowEdges, onEdgesChange] = useEdgesState<Edge>([]);
   const contentRef = useRef<HTMLElement>(null);
@@ -162,9 +168,13 @@ export function ExplorationView({ dbFile, onBack }: { dbFile: string; onBack: ()
       const res = await fetch(`/api/exploration/${encodeURIComponent(dbFile)}`);
       if (!res.ok) { setError(`Failed to load exploration (${res.status})`); return; }
       const d = await res.json();
+      // Novelty is derived from the graph, so refresh it alongside (non-critical).
+      const nv: NoveltyReport | null = await fetch(`/api/novelty/${encodeURIComponent(dbFile)}`)
+        .then((r) => (r.ok ? r.json() : null)).catch(() => null);
       setData(d);
+      setNovelty(nv);
       setError(null);
-      const layout = buildFlowLayout(d);
+      const layout = buildFlowLayout(d, nv);
       setFlowNodes(layout.nodes);
       setFlowEdges(layout.edges);
     } catch (err: any) {
@@ -299,6 +309,7 @@ export function ExplorationView({ dbFile, onBack }: { dbFile: string; onBack: ()
       if (e.key === "b") { setNavCollapsed((v: boolean) => !v); return; }
       if (e.key === "s") { setShowSynthesis((v: boolean) => !v); return; }
       if (e.key === "?") { setShowHelp((v: boolean) => !v); return; }
+      if (e.key === "w" || e.key === "W") { jumpSurprise(e.key === "W" ? -1 : 1); return; }
       if (e.key === "i" && selectedId !== "root") { setEditing(true); setEditContent(node?.content || ""); return; }
       if (e.key === "e" && !actionLoading) { handleAction("extend"); return; }
       if (e.key === "r" && selectedId !== "root" && !actionLoading) { handleAction("redirect"); return; }
@@ -314,7 +325,16 @@ export function ExplorationView({ dbFile, onBack }: { dbFile: string; onBack: ()
     }
     window.addEventListener("keydown", handleKey);
     return () => window.removeEventListener("keydown", handleKey);
-  }, [data, selectedId, showGraph, navItems]);
+  }, [data, selectedId, showGraph, navItems, novelty]);
+
+  /** Hop through the novelty ranking: from the current node to the next (or previous) surprise. */
+  function jumpSurprise(dir: 1 | -1) {
+    const ranked = novelty?.nodes ?? [];
+    if (!ranked.length) return;
+    const at = ranked.findIndex((n) => n.nodeId === selectedId);
+    const next = at === -1 ? (dir === 1 ? 0 : ranked.length - 1) : (at + dir + ranked.length) % ranked.length;
+    setSelectedId(ranked[next].nodeId);
+  }
 
   const handleAction = useCallback(async (action: string, nodeId?: string) => {
     const target = nodeId || selectedId;
@@ -417,6 +437,9 @@ export function ExplorationView({ dbFile, onBack }: { dbFile: string; onBack: ()
             {showSynthesis ? "Hide Synthesis" : "Synthesis"}
           </button>
           <button className="btn btn-sm" onClick={() => setShowGraph(true)} title="G">Graph</button>
+          {novelty && novelty.nodes.length > 0 && (
+            <button className="btn btn-sm" onClick={() => jumpSurprise(1)} title="W — jump to the next most surprising node (shift+W goes back)">Surprise</button>
+          )}
           {pendingCount > 0 && (
             <button className="btn btn-sm" onClick={() => handleAction("resume")} disabled={!!actionLoading} title="Finish incomplete nodes">
               {actionLoading === "resume" ? "Resuming…" : `Resume (${pendingCount})`}
@@ -578,7 +601,7 @@ export function ExplorationView({ dbFile, onBack }: { dbFile: string; onBack: ()
 
             {/* Keyboard shortcut hint */}
             <div style={{ marginTop: "3rem", paddingTop: "1rem", borderTop: "1px solid var(--border-subtle)", fontSize: 11, color: "var(--fg-muted)", letterSpacing: "0.02em" }}>
-              j/k or ↑↓ navigate · h/l or ←→ siblings · <strong>e</strong> extend · <strong>r</strong> redirect · <strong>i</strong> edit · <strong>p</strong> prune · <strong>g</strong> graph · <strong>s</strong> synthesis · <strong>?</strong> help · <strong>b</strong> toggle sidebar · <strong>esc</strong> back
+              j/k or ↑↓ navigate · h/l or ←→ siblings · <strong>e</strong> extend · <strong>r</strong> redirect · <strong>i</strong> edit · <strong>p</strong> prune · <strong>g</strong> graph · <strong>s</strong> synthesis · <strong>w</strong> surprise · <strong>?</strong> help · <strong>b</strong> toggle sidebar · <strong>esc</strong> back
             </div>
           </article>
         </main>
@@ -600,6 +623,7 @@ export function ExplorationView({ dbFile, onBack }: { dbFile: string; onBack: ()
               <div className="context-item"><span className="cl">m</span> <span className="cv">{exp.m}</span></div>
               <div className="context-item"><span className="cl">strategy</span> <span className="cv">{exp.strategy}</span></div>
             </div>
+            <SurprisePanel report={novelty} selectedId={selectedId} onSelect={setSelectedId} />
             <MissionPanel dbFile={dbFile} />
             <CorpusPanel dbFile={dbFile} />
           </aside>

@@ -13,7 +13,7 @@ export const KNOWN_COMMANDS = [
   "explore", "interactive", "init", "status", "show", "tree", "prune",
   "extend", "resume", "redirect", "link", "synthesize", "merge-synthesis",
   "sync", "conflicts", "export", "config", "extensions", "corpus", "mcp",
-  "tools", "mission", "watch", "tui", "serve", "version", "doctor", "update",
+  "tools", "mission", "surprise", "watch", "tui", "serve", "version", "doctor", "update",
   "uninstall", "help",
 ] as const;
 
